@@ -1,0 +1,26 @@
+# Render Blueprint: free backend for LipCheck.
+# Render builds the Dockerfile and deploys only after the GitHub Actions checks pass.
+services:
+  - type: web
+    name: lipcheck-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      # The free plan has 0.1 CPU and 512 MB RAM, so keep jobs small
+      - key: MAX_SECONDS_LIMIT
+        value: "60"
+      - key: MAX_HEIGHT
+        value: "480"
+      - key: MAX_UPLOAD_MB
+        value: "100"
+      - key: FFMPEG_THREADS
+        value: "1"
+      - key: JOB_TTL_SECONDS
+        value: "3600"
+      # Comma-separated list of sites allowed to call the API, e.g. https://<you>.github.io
+      - key: ALLOWED_ORIGINS
+        value: "*"

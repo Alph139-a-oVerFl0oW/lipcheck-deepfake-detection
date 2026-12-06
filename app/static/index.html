@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LipCheck — deepfake mouth detector</title>
+<style>
+  :root{
+    --bg:#0e1013; --panel:#161a1f; --panel2:#1d2229; --line:#2a3038; --text:#e8ebef; --muted:#8b95a3;
+    --accent:#7cc4ff; --ok:#4fc28a; --warn:#f0b14a; --bad:#ef5b5b; --mouth:#7cc4ff; --audio:#f0b14a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:36px 20px 80px}
+  header{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+  h1{font-size:26px;margin:0;letter-spacing:-.3px}
+  h1 span{color:var(--accent)}
+  .sub{color:var(--muted);margin:0 0 26px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  input[type=url]{flex:1;min-width:260px;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:13px 14px;font-size:15px;outline:none}
+  input[type=url]:focus{border-color:var(--accent)}
+  select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:0 10px;font-size:14px}
+  button{background:var(--accent);color:#06121d;border:0;border-radius:10px;padding:0 22px;font-weight:600;font-size:15px;cursor:pointer;min-height:46px}
+  button:disabled{opacity:.5;cursor:default}
+  .hint{color:var(--muted);font-size:13px;margin-top:10px}
+  .hint a{color:var(--accent);cursor:pointer}
+  #progress{display:none;margin-top:18px}
+  .bar{height:8px;background:var(--panel2);border-radius:6px;overflow:hidden}
+  .bar>div{height:100%;width:0;background:var(--accent);transition:width .3s}
+  .stage{color:var(--muted);font-size:13px;margin-top:8px}
+  .err{display:none;margin-top:16px;background:#2a1517;border:1px solid #5b2529;color:#ffb3b3;border-radius:10px;padding:12px 14px}
+  #results{display:none;margin-top:22px}
+  .verdict{display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
+  .ring{width:130px;height:130px;position:relative}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .num b{font-size:32px;line-height:1}
+  .ring .num small{color:var(--muted);font-size:11px;margin-top:4px}
+  .vt{font-size:24px;font-weight:700;margin:0}
+  .meta{color:var(--muted);font-size:13px;margin-top:6px;word-break:break-word}
+  .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);margin-right:6px;margin-top:8px}
+  .grid2{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin-top:18px}
+  @media(max-width:820px){.grid2{grid-template-columns:1fr}.verdict{grid-template-columns:1fr}}
+  video{width:100%;border-radius:10px;background:#000;max-height:360px}
+  h3{font-size:14px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:0 0 12px;font-weight:600}
+  canvas{width:100%;display:block;cursor:pointer}
+  .legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+  .sig{border-top:1px solid var(--line);padding:12px 0}
+  .sig:first-of-type{border-top:0;padding-top:0}
+  .sig .top{display:flex;justify-content:space-between;gap:10px}
+  .sig .name{font-weight:600}
+  .sig .val{color:var(--muted);font-size:13px;white-space:nowrap}
+  .sig .sbar{height:6px;background:var(--panel2);border-radius:4px;margin:8px 0 6px;overflow:hidden}
+  .sig .sbar div{height:100%;border-radius:4px}
+  .sig p{margin:0;color:var(--muted);font-size:13px}
+  .sig.na{opacity:.5}
+  .frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+  .frames figure{margin:0;background:var(--panel2);border-radius:10px;overflow:hidden;cursor:pointer;border:1px solid var(--line)}
+  .frames img{width:100%;display:block}
+  .frames figcaption{padding:7px 10px;font-size:12px;color:var(--muted)}
+  .frames figure.flag{border-color:#6b2a2e}
+  .notes{margin:0;padding-left:18px;color:var(--muted);font-size:13px}
+  .disclaimer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.6}
+
+  /* ---- guide for non-technical users ---- */
+  .ghost{background:transparent;color:var(--accent);border:1px solid var(--line);min-height:38px;padding:0 16px;font-size:14px;font-weight:600}
+  .ghost:hover{border-color:var(--accent)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:-8px 0 18px}
+  #guide{display:none;margin-bottom:18px}
+  #guide.open{display:block}
+  #guide h2{font-size:18px;margin:0 0 4px}
+  #guide .lead{color:var(--muted);margin:0 0 16px;font-size:14px}
+  .gsec{border-top:1px solid var(--line);padding:14px 0}
+  .gsec h4{margin:0 0 8px;font-size:15px}
+  .gsec p,.gsec li{color:#c4cbd4;font-size:14px;margin:0 0 6px}
+  .gsec ol,.gsec ul{margin:0;padding-left:20px}
+  .scale{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  @media(max-width:700px){.scale{grid-template-columns:1fr}}
+  .scale div{background:var(--panel2);border-radius:10px;padding:10px 12px;border-left:4px solid;font-size:14px;color:#c4cbd4}
+  .scale b{display:block;margin-bottom:2px}
+  .gtable{width:100%;border-collapse:collapse;font-size:13.5px}
+  .gtable th{text-align:left;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .gtable td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;color:#c4cbd4}
+  .gtable td:first-child{color:var(--text);font-weight:600;width:22%}
+  .gtable .good{color:var(--ok)} .gtable .bad{color:var(--bad)}
+  @media(max-width:700px){.gtable thead{display:none}.gtable td{display:block;width:auto!important;border:0;padding:4px 0}.gtable tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}}
+
+  /* ---- edited places list ---- */
+  .ranges{list-style:none;margin:0;padding:0}
+  .ranges li{display:flex;gap:12px;align-items:center;padding:9px 12px;background:var(--panel2);border-radius:9px;margin-bottom:8px;cursor:pointer;border-left:4px solid var(--bad)}
+  .ranges li.mid{border-left-color:var(--warn)}
+  .ranges .tm{font-weight:700;font-variant-numeric:tabular-nums;min-width:110px}
+  .ranges .why{color:var(--muted);font-size:13px}
+
+  /* ---- PDF export ---- */
+  #reportHead{display:none;margin-bottom:16px}
+  body.exporting #reportHead{display:block}
+  body.exporting .no-export{display:none!important}
+  #reportHead h2{margin:0 0 4px;font-size:20px}
+  #reportHead p{margin:0;color:var(--muted);font-size:13px;word-break:break-all}
+  @media print{
+    body{background:#0e1013;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    #reportHead{display:block}
+    .no-export{display:none!important}
+    .card{break-inside:avoid}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Lip<span>Check</span></h1></header>
+  <p class="sub">Paste a YouTube or Facebook video link. LipCheck tracks the speaker's mouth frame by frame and checks whether it really matches the voice.</p>
+
+  <div class="toolbar no-export">
+    <button type="button" class="ghost" id="guideBtn" aria-expanded="false">📖 How to read the results</button>
+    <button type="button" class="ghost" id="pdfBtn" style="display:none">⬇ Download PDF report</button>
+  </div>
+
+  <div class="card" id="guide">
+    <h2>How to read the results</h2>
+    <p class="lead">A simple guide for anyone, no technical knowledge needed. LipCheck looks only at the <b>mouth</b> of the person speaking and asks one question: <i>does this mouth really belong to this voice?</i></p>
+
+    <div class="gsec">
+      <h4>1. How to use it</h4>
+      <ol>
+        <li>Copy the link of a YouTube or Facebook video and paste it in the box.</li>
+        <li>Choose how much of the video to check (the first 60 seconds is usually enough), then press <b>Analyze</b>.</li>
+        <li>Wait until the bar is full. Longer videos take longer.</li>
+        <li>Read the result, then press <b>Download PDF report</b> to keep a copy.</li>
+      </ol>
+    </div>
+
+    <div class="gsec">
+      <h4>2. The score in the circle</h4>
+      <p>The number from 0 to 100 shows how suspicious the mouth looks. Lower is better.</p>
+      <div class="scale">
+        <div style="border-color:var(--ok)"><b style="color:var(--ok)">0 – 34 · Likely authentic</b>The mouth moves naturally with the voice. No signs of editing were found.</div>
+        <div style="border-color:var(--warn)"><b style="color:var(--warn)">35 – 59 · Inconclusive</b>Some things look a little unusual. Watch the marked moments yourself before deciding.</div>
+        <div style="border-color:var(--bad)"><b style="color:var(--bad)">60 – 100 · Likely manipulated</b>Several signs suggest the mouth or the voice was changed. Treat the video with caution.</div>
+      </div>
+      <p style="margin-top:10px"><b>Confidence</b> tells you how much material there was to judge. Under about 50% means the face was small or hidden, or there was little talking, so the score is less reliable.</p>
+    </div>
+
+    <div class="gsec">
+      <h4>3. What each signal means</h4>
+      <p>Each signal has a bar. <span style="color:var(--ok)">Green</span> = looks normal, <span style="color:var(--warn)">orange</span> = a bit unusual, <span style="color:var(--bad)">red</span> = suspicious. A faded signal could not be checked for this video.</p>
+      <table class="gtable">
+        <thead><tr><th>Signal</th><th>In simple words</th><th>Looks real when…</th><th>Looks fake when…</th></tr></thead>
+        <tbody>
+          <tr><td>Lip-sync with audio</td><td>Do the lips open and close together with the sound of the words?</td><td class="good">The lips follow the voice closely (r above 0.35).</td><td class="bad">The lips move on their own, or late or early compared with the words. This is typical when someone's voice was replaced.</td></tr>
+          <tr><td>Out-of-sync segments</td><td>The video is cut into short pieces of 2.5 seconds, and each piece is checked on its own.</td><td class="good">Almost no pieces are out of sync (under 15%).</td><td class="bad">Many pieces don't match. A few words or sentences may have been changed.</td></tr>
+          <tr><td>Speech vs silence movement</td><td>Does the mouth move more while talking than while quiet?</td><td class="good">Much more movement while talking (1.6x or more).</td><td class="bad">The mouth moves the same whether there is speech or not (around 1.0x).</td></tr>
+          <tr><td>Mouth sharpness vs eyes</td><td>Is the mouth as clear and detailed as the eyes?</td><td class="good">The mouth is about as sharp as the eyes (0.5 or more).</td><td class="bad">The mouth looks blurry or smudged next to sharp eyes. Fake-making tools often paste in a low-quality mouth.</td></tr>
+          <tr><td>Mouth texture flicker</td><td>When the lips are still, does the mouth area stay calm?</td><td class="good">It changes about as little as the eyes (below 1.6x).</td><td class="bad">The lips, teeth or skin around the mouth shimmer or "boil" from frame to frame.</td></tr>
+          <tr><td>Lip shape jitter</td><td>Does the outline of the lips move smoothly?</td><td class="good">Smooth, natural movement.</td><td class="bad">The lips wobble or shake in small jumps, as if redrawn every frame.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="gsec">
+      <h4>4. The "Mouth vs voice" chart</h4>
+      <ul>
+        <li>The <span style="color:var(--mouth)">blue line</span> is how wide the mouth is open. The <span style="color:var(--audio)">orange line</span> is how loud the voice is.</li>
+        <li>In a <b>real</b> video both lines rise and fall together, like two dancers in step.</li>
+        <li><span style="color:var(--bad)">Red areas</span> are moments where they stopped matching, which is where the video may have been edited.</li>
+        <li>Light grey areas show when someone is speaking. Click anywhere on the chart to jump to that moment in the video.</li>
+      </ul>
+    </div>
+
+    <div class="gsec">
+      <h4>5. "Where the video may be edited" and "Key moments"</h4>
+      <p>The list shows the exact times (minutes:seconds) where the mouth and voice don't match. Click a time to watch it. The pictures show those moments with the mouth outlined: <span style="color:var(--bad)">red frame</span> = out of sync, <span style="color:var(--ok)">green frame</span> = normal sample. The small zoomed picture in the corner lets you look closely at the lips and teeth.</p>
+    </div>
+
+    <div class="gsec">
+      <h4>6. When the result can be wrong</h4>
+      <ul>
+        <li><b>The voice belongs to someone not on screen</b> (a narrator, interviewer or translator). The lips won't match, but the video isn't fake.</li>
+        <li><b>Dubbed films or translated videos</b> are out of sync on purpose.</li>
+        <li><b>Low-quality or heavily compressed videos</b>, dark lighting, beards, masks, hands in front of the face, or a face turned sideways can make a real video look suspicious.</li>
+        <li><b>Very good fakes</b> can still pass. A low score does not guarantee a video is real.</li>
+        <li>Background music, several people talking, or a very short clip (under 10 seconds) make the result less reliable.</li>
+      </ul>
+      <p style="margin-top:8px"><b>Tip:</b> always watch the marked moments yourself and check where the video came from. Use LipCheck as a helper, not as the final judge.</p>
+    </div>
+  </div>
+
+  <div class="card no-export">
+    <form id="form" class="row">
+      <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…  or  https://www.facebook.com/…/videos/…" required>
+      <select id="secs" title="How much of the video to analyze">
+        <option value="30">First 30 s</option>
+        <option value="60" selected>First 60 s</option>
+        <option value="120">First 2 min</option>
+        <option value="300">First 5 min</option>
+      </select>
+      <button id="go" type="submit">Analyze</button>
+    </form>
+    <div class="hint">Works best with one person talking to the camera. No link? <a id="pick">Upload a video file</a>.
+      <input id="file" type="file" accept="video/*" hidden></div>
+    <div id="progress"><div class="bar"><div id="barfill"></div></div><div class="stage" id="stage">Starting…</div></div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="results">
+    <div id="reportHead">
+      <h2>LipCheck report — deepfake mouth analysis</h2>
+      <p id="reportInfo"></p>
+    </div>
+    <div class="card verdict">
+      <div class="ring">
+        <svg width="130" height="130"><circle cx="65" cy="65" r="56" stroke="#232931" stroke-width="12" fill="none"/>
+          <circle id="arc" cx="65" cy="65" r="56" stroke="#7cc4ff" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="0 400"/></svg>
+        <div class="num"><b id="score">–</b><small>suspicion / 100</small></div>
+      </div>
+      <div>
+        <p class="vt" id="verdict">–</p>
+        <div class="meta" id="meta"></div>
+        <div id="pills"></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Video</h3>
+        <video id="player" controls preload="metadata" crossorigin="anonymous"></video>
+        <h3 style="margin-top:18px">Mouth vs voice</h3>
+        <canvas id="chart" height="190"></canvas>
+        <div class="legend">
+          <span><i style="background:var(--mouth)"></i>Mouth opening</span>
+          <span><i style="background:var(--audio)"></i>Voice loudness</span>
+          <span><i style="background:rgba(239,91,91,.35);height:10px"></i>Out-of-sync window</span>
+          <span><i style="background:rgba(255,255,255,.06);height:10px"></i>Speech</span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Signals</h3>
+        <div id="signals"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>Where the video may be edited</h3>
+      <ul class="ranges" id="ranges"></ul>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>Key moments</h3>
+      <div class="frames" id="frames"></div>
+    </div>
+
+    <div class="card" style="margin-top:18px" id="notesCard">
+      <h3>Notes</h3>
+      <ul class="notes" id="notes"></ul>
+    </div>
+
+    <p class="disclaimer">LipCheck is a screening tool built on hand-tuned measurements of lip-sync, mouth sharpness, flicker and jitter. It is not trained on a labelled deepfake dataset and can be wrong in both directions: high-quality fakes can pass, and real videos with voice-overs, heavy compression, beards, masks or bad lighting can look suspicious. Use the score to decide what deserves a closer look, not as proof.</p>
+  </div>
+</div>
+
+<script src="config.js" onerror="void 0"></script>
+<script>
+// Backend address. Empty = same server that serves this page. Set in config.js when the page is hosted separately.
+const API = String(window.LIPCHECK_API || '').replace(/\/+$/, '');
+const $ = id => document.getElementById(id);
+let job = null, data = null, timer = null;
+
+function colorFor(s){ return s < .35 ? 'var(--ok)' : s < .6 ? 'var(--warn)' : 'var(--bad)'; }
+function hexFor(s){ return s < .35 ? '#4fc28a' : s < .6 ? '#f0b14a' : '#ef5b5b'; }
+
+function showError(msg){ $('err').style.display='block'; $('err').textContent = msg; $('progress').style.display='none'; $('go').disabled=false; }
+function resetUI(){ $('err').style.display='none'; $('results').style.display='none'; $('progress').style.display='block'; $('barfill').style.width='2%'; $('stage').textContent='Starting…'; $('go').disabled=true; $('pdfBtn').style.display='none'; }
+
+// Free hosting puts the server to sleep when nobody uses it; the first request can take ~1 minute.
+function wakeHint(){ return setTimeout(() => { $('stage').textContent =
+  'Waking up the server… free hosting sleeps when unused, this can take up to a minute.'; }, 4000); }
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault(); resetUI(); const wh = wakeHint();
+  try{
+    const r = await fetch(API + '/api/analyze', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url: $('url').value.trim(), max_seconds: +$('secs').value})});
+    clearTimeout(wh);
+    const j = await r.json();
+    if(!r.ok) return showError(j.detail || 'Request failed');
+    poll(j.job_id);
+  }catch(err){ clearTimeout(wh); showError('Could not reach the server. It may still be waking up, please try again in a minute. (' + err + ')'); }
+});
+
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if(!f) return;
+  resetUI(); $('stage').textContent = 'Uploading ' + f.name + '…';
+  const fd = new FormData(); fd.append('file', f); fd.append('max_seconds', $('secs').value);
+  try{
+    const r = await fetch(API + '/api/analyze-file', {method:'POST', body: fd});
+    if(r.status === 413){ const j = await r.json().catch(() => ({})); return showError(j.detail || 'The file is too large.'); }
+    const j = await r.json(); if(!r.ok) return showError(j.detail || 'Upload failed');
+    poll(j.job_id);
+  }catch(err){ showError('Upload failed: ' + err); }
+  $('file').value = '';
+};
+
+function poll(id){
+  job = id; clearTimeout(timer);
+  const tick = async () => {
+    try{
+      const r = await fetch(API + '/api/jobs/' + id); const j = await r.json();
+      $('barfill').style.width = Math.max(2, (j.progress||0)*100) + '%';
+      $('stage').textContent = j.stage || j.status;
+      if(j.status === 'done'){ $('progress').style.display='none'; $('go').disabled=false; render(j.result); return; }
+      if(j.status === 'error') return showError(j.error);
+    }catch(e){}
+    timer = setTimeout(tick, 700);
+  };
+  tick();
+}
+
+function render(r){
+  data = r; $('results').style.display='block';
+  const s = r.score == null ? null : r.score/100;
+  $('score').textContent = r.score == null ? '–' : Math.round(r.score);
+  const arc = $('arc'); const C = 2*Math.PI*56;
+  arc.setAttribute('stroke-dasharray', `${(s||0)*C} ${C}`); arc.setAttribute('stroke', s==null ? '#555' : hexFor(s));
+  $('verdict').textContent = r.verdict; $('verdict').style.color = s==null ? 'var(--text)' : colorFor(s);
+  const m = r.meta || {};
+  $('meta').innerHTML = '';
+  if(m.title){ const a = document.createElement(m.webpage_url ? 'a':'span'); a.textContent = m.title + (m.uploader ? ' — ' + m.uploader : '');
+    if(m.webpage_url){ a.href = m.webpage_url; a.target='_blank'; a.style.color='inherit'; } $('meta').appendChild(a); }
+  const st = r.stats;
+  $('pills').innerHTML = [
+    `${st.duration.toFixed(0)} s analyzed`, `face in ${(st.face_coverage*100).toFixed(0)}% of frames`,
+    r.has_audio ? `speech in ${(st.speech_fraction*100).toFixed(0)}%` : 'no audio',
+    `confidence ${Math.round(r.confidence*100)}%`
+  ].map(t => `<span class="pill">${t}</span>`).join('');
+
+  $('player').src = `${API}/api/jobs/${job}/video`;
+
+  $('signals').innerHTML = r.signals.map(g => {
+    const pct = g.available ? Math.round(g.suspicion*100) : 0;
+    return `<div class="sig ${g.available?'':'na'}"><div class="top"><span class="name">${g.name}</span><span class="val">${g.display}${g.available?` · ${pct}%`:''}</span></div>
+      <div class="sbar"><div style="width:${pct}%;background:${g.available?hexFor(g.suspicion):'transparent'}"></div></div><p>${g.explain}</p></div>`;
+  }).join('');
+
+  $('frames').innerHTML = (r.frames||[]).map(f => `<figure class="${f.flagged?'flag':''}" data-t="${f.t}">
+      <img crossorigin="anonymous" src="${API}/api/jobs/${job}/frames/${f.file}" loading="lazy"><figcaption>${fmt(f.t)} ${f.flagged?'· out of sync':'· sample'}</figcaption></figure>`).join('')
+    || '<p class="hint">No face frames to show.</p>';
+  document.querySelectorAll('.frames figure').forEach(el => el.onclick = () => seek(+el.dataset.t));
+
+  renderRanges(r);
+  $('pdfBtn').style.display = '';
+  const when = new Date().toLocaleString();
+  $('reportInfo').textContent = [m.title ? 'Video: ' + m.title + (m.uploader ? ' — ' + m.uploader : '') : null,
+    m.webpage_url ? 'Link: ' + m.webpage_url : null, 'Report created: ' + when,
+    `Analyzed: first ${st.duration.toFixed(0)} seconds`].filter(Boolean).join('   ·   ');
+
+  $('notes').innerHTML = (r.notes||[]).map(n => `<li>${n}</li>`).join('');
+  $('notesCard').style.display = (r.notes||[]).length ? 'block' : 'none';
+  drawChart();
+}
+
+/* Merge overlapping out-of-sync windows into readable time ranges. */
+function renderRanges(r){
+  const segs = (r.segments||[]).filter(g => g.suspicion > .6).sort((a,b) => a.start - b.start);
+  const out = [];
+  segs.forEach(g => { const last = out[out.length-1];
+    if(last && g.start <= last.end + 0.25){ last.end = Math.max(last.end, g.end); last.r = Math.min(last.r, g.r); }
+    else out.push({start:g.start, end:g.end, r:g.r}); });
+  const sync = r.signals.find(s => s.key === 'sync');
+  let html;
+  if(out.length){
+    html = out.map(g => `<li data-t="${g.start}"><span class="tm">${fmt(g.start)} – ${fmt(g.end)}</span>
+      <span class="why">Mouth does not match the voice here (match ${g.r.toFixed(2)}; normal is above 0.35). Click to watch.</span></li>`).join('');
+  } else if(sync && sync.available){
+    html = `<li class="mid" style="cursor:default;border-left-color:var(--ok)"><span class="why">No out-of-sync stretches were found. The mouth follows the voice throughout the analyzed part.</span></li>`;
+  } else {
+    html = `<li class="mid" style="cursor:default"><span class="why">Lip-sync could not be checked over time (no audio or too little speech), so edited places cannot be pinpointed. See the signals above.</span></li>`;
+  }
+  const vis = r.signals.filter(s => ['blur','flicker','jitter'].includes(s.key) && s.available && s.suspicion >= .6);
+  if(vis.length) html += `<li class="mid" style="cursor:default"><span class="why">Also suspicious across the whole video: ${vis.map(s => s.name.toLowerCase()).join(', ')}.</span></li>`;
+  $('ranges').innerHTML = html;
+  document.querySelectorAll('#ranges li[data-t]').forEach(el => el.onclick = () => seek(+el.dataset.t));
+}
+
+/* ---------- guide toggle ---------- */
+function setGuide(open){
+  $('guide').classList.toggle('open', open);
+  $('guideBtn').textContent = open ? '✕ Hide guide' : '📖 How to read the results';
+  $('guideBtn').setAttribute('aria-expanded', open);
+  try{ localStorage.setItem('lipcheck-guide', open ? '1' : '0'); }catch(e){}
+}
+$('guideBtn').onclick = () => setGuide(!$('guide').classList.contains('open'));
+try{ setGuide(localStorage.getItem('lipcheck-guide') === '1'); }catch(e){ setGuide(false); }
+
+/* ---------- PDF export of the whole screen ---------- */
+function loadScript(src){ return new Promise((ok, fail) => { const s = document.createElement('script');
+  s.src = src; s.onload = ok; s.onerror = fail; document.head.appendChild(s); }); }
+
+async function downloadPdf(){
+  const btn = $('pdfBtn'), label = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing PDF…';
+  const v = $('player'); let snap = null;
+  document.body.classList.add('exporting');
+  try{ // a <video> can't be captured directly, so show the current frame as a picture
+    if(v.readyState >= 2 && v.videoWidth){ snap = document.createElement('canvas');
+      snap.width = v.videoWidth; snap.height = v.videoHeight; snap.getContext('2d').drawImage(v, 0, 0);
+      snap.style.cssText = 'width:100%;border-radius:10px;display:block'; v.style.display = 'none'; v.after(snap); }
+  }catch(e){ snap = null; v.style.display = ''; }
+  try{
+    if(!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if(!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    const node = document.querySelector('.wrap'), scale = 2;
+    const canvas = await html2canvas(node, {backgroundColor:'#0e1013', scale, useCORS:true});
+    // page breaks between cards / guide sections, never through the middle of one
+    const top0 = node.getBoundingClientRect().top;
+    const cuts = [...node.querySelectorAll('.card, .gsec, .sig, .disclaimer, .frames figure')]
+      .filter(el => el.offsetParent !== null).map(el => (el.getBoundingClientRect().top - top0) * scale - 8 * scale)
+      .filter(y => y > 0).sort((a,b) => a - b);
+    const { jsPDF } = window.jspdf, pdf = new jsPDF({unit:'mm', format:'a4', orientation:'portrait'});
+    const pw = 210, ph = 297, pageH = Math.floor(canvas.width * ph / pw);
+    let y = 0, first = true;
+    while(y < canvas.height - 2){
+      let end = Math.min(y + pageH, canvas.height);
+      if(end < canvas.height){ const c = cuts.filter(k => k > y + pageH * 0.35 && k <= end); if(c.length) end = c[c.length-1]; }
+      const pc = document.createElement('canvas'); pc.width = canvas.width; pc.height = pageH;
+      const ctx = pc.getContext('2d'); ctx.fillStyle = '#0e1013'; ctx.fillRect(0, 0, pc.width, pc.height);
+      ctx.drawImage(canvas, 0, y, canvas.width, end - y, 0, 0, canvas.width, end - y);
+      if(!first) pdf.addPage();
+      pdf.addImage(pc.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, pw, ph);
+      first = false; y = end;
+    }
+    const name = ((data && data.meta && data.meta.title) || 'video').replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'video';
+    pdf.save(`LipCheck report - ${name} - ${new Date().toISOString().slice(0,10)}.pdf`);
+  }catch(err){
+    console.warn('PDF library unavailable, using print dialog', err);
+    alert('Choose "Save as PDF" as the printer in the next window to save the report.');
+    window.print();
+  }finally{
+    if(snap){ snap.remove(); v.style.display = ''; }
+    document.body.classList.remove('exporting'); btn.disabled = false; btn.textContent = label;
+  }
+}
+$('pdfBtn').onclick = downloadPdf;
+
+// Hide clip lengths the server does not allow (small free servers use a lower limit).
+fetch(API + '/api/config').then(r => r.json()).then(c => {
+  [...$('secs').options].forEach(o => { if(+o.value > c.max_seconds) o.remove(); });
+  if(![...$('secs').options].some(o => o.selected) && $('secs').options.length) $('secs').options[0].selected = true;
+}).catch(() => {});
+
+function fmt(t){ const m = Math.floor(t/60), s = Math.floor(t%60); return `${m}:${String(s).padStart(2,'0')}`; }
+function seek(t){ const p = $('player'); p.currentTime = t; p.play().catch(()=>{}); }
+
+function drawChart(){
+  if(!data) return;
+  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 190; cv.width = W*dpr; cv.height = H*dpr; cv.style.height = H+'px';
+  const c = cv.getContext('2d'); c.scale(dpr,dpr); c.clearRect(0,0,W,H);
+  const tl = data.timeline, n = tl.mouth.length, fps = tl.fps, dur = n/fps;
+  const pad = {l:6, r:6, t:8, b:20}, w = W-pad.l-pad.r, h = H-pad.t-pad.b;
+  const X = i => pad.l + (i/(n-1||1))*w, Y = v => pad.t + h/2 - Math.max(-3, Math.min(3, v))/3*(h/2);
+
+  if(tl.speech){ c.fillStyle='rgba(255,255,255,.05)'; let s=-1;
+    for(let i=0;i<=n;i++){ const on = i<n && tl.speech[i]; if(on && s<0) s=i; if(!on && s>=0){ c.fillRect(X(s),pad.t,X(i)-X(s),h); s=-1; } } }
+  (data.segments||[]).forEach(g => { if(g.suspicion > .6){ c.fillStyle='rgba(239,91,91,.22)';
+    c.fillRect(pad.l + g.start/dur*w, pad.t, (g.end-g.start)/dur*w, h); } });
+  c.strokeStyle='#2a3038'; c.beginPath(); c.moveTo(pad.l, Y(0)); c.lineTo(W-pad.r, Y(0)); c.stroke();
+
+  const line = (arr, col) => { if(!arr) return; c.strokeStyle=col; c.lineWidth=1.4; c.beginPath(); let pen=false;
+    const stepN = Math.max(1, Math.floor(n / (w*1.5)));
+    for(let i=0;i<n;i+=stepN){ const v = arr[i]; if(v==null){ pen=false; continue; } pen ? c.lineTo(X(i),Y(v)) : c.moveTo(X(i),Y(v)); pen=true; } c.stroke(); };
+  line(tl.audio, '#f0b14a'); line(tl.mouth, '#7cc4ff');
+
+  c.fillStyle='#8b95a3'; c.font='11px Segoe UI, system-ui'; c.textAlign='center';
+  const tick = dur > 120 ? 30 : dur > 40 ? 10 : 5;
+  for(let t=0;t<=dur;t+=tick){ c.fillText(fmt(t), Math.min(W-14, Math.max(14, pad.l + t/dur*w)), H-5); }
+  const pt = $('player').currentTime || 0;
+  c.strokeStyle='#fff'; c.lineWidth=1; c.beginPath(); c.moveTo(pad.l+pt/dur*w, pad.t); c.lineTo(pad.l+pt/dur*w, pad.t+h); c.stroke();
+}
+$('chart').addEventListener('click', e => { if(!data) return; const r = e.target.getBoundingClientRect();
+  const dur = data.timeline.mouth.length / data.timeline.fps; seek(Math.max(0, (e.clientX - r.left - 6) / (r.width - 12) * dur)); });
+$('player').addEventListener('timeupdate', drawChart);
+window.addEventListener('resize', drawChart);
+</script>
+</body>
+</html>

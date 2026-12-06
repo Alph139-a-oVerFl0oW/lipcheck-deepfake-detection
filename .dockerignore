@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+jobs
+models
+tests
+**/__pycache__
+*.pyc
+*.md
+run.bat
+run.sh

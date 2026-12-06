@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+yt-dlp[default]>=2025.11.12
+opencv-python-headless>=4.9
+mediapipe>=0.10.14
+numpy>=1.24
+scipy>=1.10
+imageio-ffmpeg>=0.5

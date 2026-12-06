@@ -1,0 +1,108 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint & unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install Python packages
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest -v
+
+  docker:
+    name: Build & smoke-test Docker image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: lipcheck:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start container
+        run: |
+          docker run -d --name lipcheck -p 8000:8000 lipcheck:ci
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:8000/healthz && break; sleep 2; done
+          curl -fs http://127.0.0.1:8000/healthz
+          curl -fs http://127.0.0.1:8000/ | grep -q LipCheck
+      - name: Run the full pipeline inside the container
+        run: docker exec lipcheck python /app/app/smoke_test.py
+      - name: Container logs
+        if: always()
+        run: docker logs lipcheck
+
+  frontend:
+    name: Deploy frontend to GitHub Pages
+    needs: [test, docker]
+    # Runs on main once the repository variable BACKEND_URL is set (Settings → Secrets and variables → Actions → Variables).
+    # Skipped for private repositories: GitHub Pages is only free for public ones (the Render URL serves the page anyway).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BACKEND_URL != '' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build static site
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          mkdir site
+          cp app/static/index.html site/
+          printf 'window.LIPCHECK_API = "%s";\n' "${BACKEND_URL%/}" > site/config.js
+          touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  backend-check:
+    name: Check deployed backend is up
+    needs: [docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BACKEND_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Render to deploy and answer
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          # Render starts deploying after the checks above pass; free servers may also be asleep.
+          for i in $(seq 1 30); do
+            if curl -fs --max-time 90 "${BACKEND_URL%/}/healthz"; then echo; echo "Backend is up"; exit 0; fi
+            echo "waiting ($i)…"; sleep 20
+          done
+          echo "::warning::Backend did not answer within 10 minutes. Check the Render dashboard."
