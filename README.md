@@ -112,20 +112,35 @@ If downloads suddenly fail, update the downloader: `pip install -U yt-dlp`.
 
 | Part | Where | Cost | Notes |
 |---|---|---|---|
-| Backend (API + page) | **Render** free web service, from `Dockerfile` / `render.yaml` | $0, no card | 512 MB RAM, 0.1 CPU; sleeps after 15 min idle (~1 min to wake) |
-| Frontend | **GitHub Pages**, deployed by GitHub Actions | $0 | needs a **public** repository on the free GitHub plan |
+| Frontend (web page) | **Vercel** (Hobby), deployed by GitHub Actions | $0 | static page, always on, global CDN |
+| Backend (API) | **Render** free web service, from `Dockerfile` / `render.yaml` | $0, no card | 512 MB RAM, 0.1 CPU; sleeps after 15 min idle (~1 min to wake) |
 
-The backend also serves the page itself, so `https://<your-service>.onrender.com` works on its own too.
-**Private repository:** the GitHub Pages step is skipped automatically; use the Render URL as the app's address.
+The backend also serves the page itself, so `https://<your-service>.onrender.com` works on its own as a backup.
 
 ### One-time setup
-1. **Render:** sign in at https://render.com with GitHub → **New → Blueprint** → pick this repository.
-   Render reads `render.yaml` and creates `lipcheck-api`. Wait for the first deploy and copy its URL
-   (e.g. `https://lipcheck-api.onrender.com`).
-2. **GitHub → Settings → Pages:** set **Source = GitHub Actions**.
-3. **GitHub → Settings → Secrets and variables → Actions → Variables:** add `BACKEND_URL` = the Render URL.
-4. Push to `main` (or re-run the workflow). The page appears at `https://<user>.github.io/<repo>/`.
-5. Optional: on Render set `ALLOWED_ORIGINS=https://<user>.github.io` so only your page can call the API.
+**1. Backend on Render**
+1. Sign in at https://render.com with GitHub → **New → Blueprint** → pick this repository.
+2. Render reads `render.yaml` and creates `lipcheck-api`. Wait for the first deploy and copy its URL,
+   e.g. `https://lipcheck-api.onrender.com`.
+
+**2. Frontend on Vercel**
+1. Sign in at https://vercel.com with GitHub → **Add New → Project** → import this repository → **Deploy**.
+   (`vercel.json` already sets the build. This first deploy only creates the project; afterwards
+   GitHub Actions does the deploys, so they only happen when the tests pass.)
+2. Vercel → **Account Settings → Tokens** → create a token.
+3. Vercel → your project → **Settings → General**: copy the **Project ID**. Your **Team/Org ID** is under
+   **Team Settings → General** (for a personal account: **Account Settings → General → Vercel ID**).
+
+**3. Connect them in GitHub** (repository → **Settings → Secrets and variables → Actions**)
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `VERCEL_TOKEN` | the token from step 2.2 |
+| Secret | `VERCEL_ORG_ID` | the Team/Org ID |
+| Secret | `VERCEL_PROJECT_ID` | the Project ID |
+| Variable | `BACKEND_URL` | the Render URL, e.g. `https://lipcheck-api.onrender.com` |
+
+Then re-run the workflow (**Actions → CI/CD → Run workflow**). The page goes live at `https://<project>.vercel.app`.
+Optional: on Render set `ALLOWED_ORIGINS=https://<project>.vercel.app` so only your page can call the API.
 
 ### CI/CD pipeline (`.github/workflows/ci-cd.yml`)
 ```
@@ -135,7 +150,7 @@ push / pull request
    ├─ 2. Docker build & smoke    builds the image, starts it, runs the full pipeline inside it
    │
    └─ on main, if all green:
-        ├─ 3. Frontend → GitHub Pages
+        ├─ 3. Frontend → Vercel  (Vercel CLI: pull → build → deploy --prod)
         ├─ 4. Backend  → Render deploys automatically (autoDeployTrigger: checksPass)
         └─ 5. Check the live backend answers /healthz
 ```
@@ -190,6 +205,7 @@ app/smoke_test.py  end-to-end check used inside the Docker image
 tests/             pytest suite
 Dockerfile         backend image
 render.yaml        Render Blueprint (free backend)
+vercel.json        Vercel config (free frontend) + scripts/vercel-build.sh
 .github/workflows/ci-cd.yml   CI/CD pipeline
 ```
 

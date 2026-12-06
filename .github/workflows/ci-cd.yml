@@ -61,34 +61,43 @@ jobs:
         run: docker logs lipcheck
 
   frontend:
-    name: Deploy frontend to GitHub Pages
+    name: Deploy frontend to Vercel
     needs: [test, docker]
-    # Runs on main once the repository variable BACKEND_URL is set (Settings → Secrets and variables → Actions → Variables).
-    # Skipped for private repositories: GitHub Pages is only free for public ones (the Render URL serves the page anyway).
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BACKEND_URL != '' && !github.event.repository.private
+    # Runs on main once the Vercel secrets are set (Settings → Secrets and variables → Actions):
+    #   secrets VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   and   variable BACKEND_URL
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      BACKEND_URL: ${{ vars.BACKEND_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Build static site
-        env:
-          BACKEND_URL: ${{ vars.BACKEND_URL }}
+      - name: Check Vercel settings
+        id: cfg
         run: |
-          mkdir site
-          cp app/static/index.html site/
-          printf 'window.LIPCHECK_API = "%s";\n' "${BACKEND_URL%/}" > site/config.js
-          touch site/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::notice::Vercel secrets not set yet; skipping the frontend deploy. See README → Deploy for free."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            [ -n "$BACKEND_URL" ] || echo "::warning::Variable BACKEND_URL is not set; the page will not find the backend."
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
         with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+          node-version: "22"
+      - name: Build & deploy with Vercel CLI
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          npm install --global vercel@latest
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          URL=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "Deployed: $URL"
+          echo "### 🚀 Frontend deployed to Vercel: $URL" >> "$GITHUB_STEP_SUMMARY"
 
   backend-check:
     name: Check deployed backend is up

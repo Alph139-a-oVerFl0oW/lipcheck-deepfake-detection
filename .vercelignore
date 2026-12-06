@@ -1,0 +1,6 @@
+.venv
+jobs
+models
+tests
+app/*.py
+*.bundle

@@ -1,4 +1,4 @@
 // Address of the LipCheck backend.
 // Leave empty when the backend serves this page itself (local run, Render).
-// The GitHub Pages deploy overwrites this file with your backend URL.
+// The Vercel build (scripts/vercel-build.sh) writes your backend URL here.
 window.LIPCHECK_API = "";

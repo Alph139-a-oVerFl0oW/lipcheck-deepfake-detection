@@ -21,6 +21,6 @@ services:
         value: "1"
       - key: JOB_TTL_SECONDS
         value: "3600"
-      # Comma-separated list of sites allowed to call the API, e.g. https://<you>.github.io
+      # Comma-separated list of sites allowed to call the API, e.g. https://<project>.vercel.app
       - key: ALLOWED_ORIGINS
         value: "*"

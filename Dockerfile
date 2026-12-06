@@ -6,9 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# ffmpeg for video conversion; libgl/glib are needed by OpenCV inside MediaPipe
+# ffmpeg for video conversion; GL/EGL/glib libraries are needed by MediaPipe and OpenCV
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 curl ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 # yt-dlp needs a JavaScript runtime to solve YouTube's player challenges
