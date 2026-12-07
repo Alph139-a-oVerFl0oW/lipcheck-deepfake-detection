@@ -69,6 +69,7 @@
   .frames img{width:100%;display:block}
   .frames figcaption{padding:7px 10px;font-size:12px;color:var(--muted)}
   .frames figure.flag{border-color:#6b2a2e}
+  .frames figure.hid{border-color:#6b5524}
   .notes{margin:0;padding-left:18px;color:var(--muted);font-size:13px}
   .disclaimer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.6}
 
@@ -236,7 +237,7 @@
 
     <div class="gsec">
       <h4>5. "Where the video may be edited" and "Key moments"</h4>
-      <p>The list shows the exact times (minutes:seconds) where the mouth and voice don't match. Click a time to watch it. The pictures show those moments with the mouth outlined: <span style="color:var(--bad)">red frame</span> = out of sync, <span style="color:var(--ok)">green frame</span> = normal sample. The small zoomed picture in the corner lets you look closely at the lips and teeth.</p>
+      <p>The list shows the exact times (minutes:seconds) where the mouth and voice don't match. Click a time to watch it. The pictures show those moments with the speaker's mouth outlined: <span style="color:var(--bad)">red frame</span> = out of sync, <span style="color:var(--ok)">green frame</span> = normal sample, <span style="color:var(--warn)">orange frame</span> = the person talking is not visible (turned away or off-screen) and the marked person is only listening. When the mouth is big enough, a zoomed picture in the corner lets you look closely at the lips and teeth.</p>
     </div>
 
     <div class="gsec">
@@ -301,6 +302,7 @@
           <span><i style="background:var(--mouth)"></i>Mouth opening</span>
           <span><i style="background:var(--audio)"></i>Voice loudness</span>
           <span><i style="background:rgba(239,91,91,.35);height:10px"></i>Out-of-sync window</span>
+          <span><i style="background:rgba(240,177,74,.45);height:10px"></i>Speaker not visible</span>
           <span><i style="background:rgba(255,255,255,.06);height:10px"></i>Speech</span>
         </div>
         <div class="hoverline" id="hoverline">Point at (or tap) the chart to see what happens at each moment. Click to jump there in the video.</div>
@@ -312,6 +314,7 @@
             <li><b>Both lines go up and down together</b> → the mouth opens when the voice gets louder. That is what a <span style="color:var(--ok)">real</span> person talking looks like.</li>
             <li><b>The lines move differently</b> (the voice is loud but the mouth stays still, or the other way round) → the mouth may not belong to this voice.</li>
             <li><span style="color:var(--bad)"><b>Red bands</b></span> mark the moments where this happens clearly. These are the places to watch closely.</li>
+            <li><span style="color:var(--warn)"><b>Orange bands</b></span> = the person talking can't be seen (turned away or off-screen) and the face in view is only listening. These parts can't be checked, so watch them yourself.</li>
             <li><b>Grey background</b> = someone is speaking. Dark gaps = silence or music.</li>
             <li><b>Where the blue line is missing</b>, no face was visible (turned away, covered, or a cut to something else). Those moments are not judged.</li>
           </ul>
@@ -427,8 +430,10 @@ function render(r){
       <div class="sbar"><div style="width:${pct}%;background:${g.available?hexFor(g.suspicion):'transparent'}"></div></div><p>${g.explain}</p></div>`;
   }).join('');
 
-  $('frames').innerHTML = (r.frames||[]).map(f => `<figure class="${f.flagged?'flag':''}" data-t="${f.t}">
-      <img crossorigin="anonymous" src="${API}/api/jobs/${job}/frames/${f.file}" loading="lazy"><figcaption>${fmt(f.t)} ${f.flagged?'· out of sync':'· sample'}</figcaption></figure>`).join('')
+  const capt = {flagged: '· out of sync (red = speaker\'s mouth)', hidden: '· speaker not visible, marked person is only listening', sample: '· sample (green = speaker\'s mouth)'};
+  $('frames').innerHTML = (r.frames||[]).map(f => { const kind = f.kind || (f.flagged ? 'flagged' : 'sample');
+    return `<figure class="${kind === 'flagged' ? 'flag' : kind === 'hidden' ? 'hid' : ''}" data-t="${f.t}">
+      <img crossorigin="anonymous" src="${API}/api/jobs/${job}/frames/${f.file}" loading="lazy"><figcaption>${fmt(f.t)} ${capt[kind]}</figcaption></figure>`; }).join('')
     || '<p class="hint">No face frames to show.</p>';
   document.querySelectorAll('.frames figure').forEach(el => el.onclick = () => seek(+el.dataset.t));
 
@@ -484,6 +489,8 @@ function chartSummary(r){
   const lag = r.stats.global_lag_ms;
   if(lag < -80 || lag > 240) parts.push(`The mouth is about <b>${Math.abs(lag)} ms ${lag < 0 ? 'behind' : 'ahead of'}</b> the sound, which is more than usual for real speech.`);
 
+  const hid = r.speaker_hidden || [];
+  if(hid.length) parts.push(`At ${hid.slice(0,3).map(g => `<b>${fmt(g.start)}–${fmt(g.end)}</b>`).join(', ')} the person talking is not visible and the face in view is only listening (<span style="color:var(--warn)">orange bands</span>); those parts are not judged.`);
   const noFace = tl.face ? tl.face.filter(v => !v).length / n : 0;
   if(noFace > 0.1) parts.push(`No face was visible for about <b>${Math.round(noFace*100)}%</b> of the clip (gaps in the blue line); those parts were not judged.`);
   return parts.join(' ');
@@ -493,9 +500,13 @@ function renderRanges(r){
   const out = mergeRanges(r);
   const sync = r.signals.find(s => s.key === 'sync');
   let html;
-  if(out.length){
-    html = out.map(g => `<li data-t="${g.start}"><span class="tm">${fmt(g.start)} – ${fmt(g.end)}</span>
-      <span class="why">Mouth does not match the voice here (match ${g.r.toFixed(2)}; normal is above 0.35). Click to watch.</span></li>`).join('');
+  const hid = (r.speaker_hidden || []).map(h => ({...h, hidden: true}));
+  if(out.length || hid.length){
+    html = [...out, ...hid].sort((a, b) => a.start - b.start).map(g => g.hidden
+      ? `<li class="mid" data-t="${g.start}"><span class="tm">${fmt(g.start)} – ${fmt(g.end)}</span>
+         <span class="why">Speaker not visible: the person talking is turned away or off-screen, and the only face in view is listening. LipCheck could not check this part, so watch it yourself; edits can hide here too.</span></li>`
+      : `<li data-t="${g.start}"><span class="tm">${fmt(g.start)} – ${fmt(g.end)}</span>
+         <span class="why">Mouth does not match the voice here (match ${g.r.toFixed(2)}; normal is above 0.35). Click to watch.</span></li>`).join('');
   } else if(sync && sync.available){
     html = `<li class="mid" style="cursor:default;border-left-color:var(--ok)"><span class="why">No out-of-sync stretches were found. The mouth follows the voice throughout the analyzed part.</span></li>`;
   } else {
@@ -601,6 +612,8 @@ function drawChart(){
 
   if(tl.speech){ c.fillStyle='rgba(255,255,255,.05)'; let s=-1;
     for(let i=0;i<=n;i++){ const on = i<n && tl.speech[i]; if(on && s<0) s=i; if(!on && s>=0){ c.fillRect(X(s),pad.t,X(i)-X(s),h); s=-1; } } }
+  (data.speaker_hidden||[]).forEach(g => { c.fillStyle='rgba(240,177,74,.22)';
+    c.fillRect(pad.l + g.start/dur*w, pad.t, (g.end-g.start)/dur*w, h); });
   (data.segments||[]).forEach(g => { if(g.suspicion > .6){ c.fillStyle='rgba(239,91,91,.22)';
     c.fillRect(pad.l + g.start/dur*w, pad.t, (g.end-g.start)/dur*w, h); } });
   c.strokeStyle='#2a3038'; c.beginPath(); c.moveTo(pad.l, Y(0)); c.lineTo(W-pad.r, Y(0)); c.stroke();
@@ -626,7 +639,9 @@ function explainAt(e){
   const seg = (data.segments||[]).find(g => t >= g.start && t <= g.end && g.suspicion > .6);
   const speaking = tl.speech ? tl.speech[i] : 0, face = tl.face ? tl.face[i] : 1;
   let what;
-  if(!face) what = 'no face visible here, so this moment is not judged';
+  const hidden = (data.speaker_hidden||[]).some(g => t >= g.start && t <= g.end);
+  if(hidden) what = '<span style="color:var(--warn)">the person talking is not visible here (the face shown is only listening), so this moment is not judged</span>';
+  else if(!face) what = 'no face visible here, so this moment is not judged';
   else if(seg) what = '<span style="color:var(--bad)">mouth does <b>not</b> match the voice here</span>';
   else if(speaking) what = '<span style="color:var(--ok)">someone is speaking and the mouth follows the voice</span>';
   else what = 'silence or background sound';
