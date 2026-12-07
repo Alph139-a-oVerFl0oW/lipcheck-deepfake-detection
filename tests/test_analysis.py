@@ -98,3 +98,12 @@ def test_ramp_handles_both_directions():
     assert analysis._ramp(0.05, 0.35, 0.05) == 1.0
     assert analysis._ramp(2.0, 1.6, 3.2) == pytest.approx(0.25)
     assert analysis._ramp(float("nan"), 0, 1) is None
+
+
+def test_note_when_several_people_are_visible(speech):
+    t, loud, env, talk = speech
+    tr = _track(_real_open(loud))
+    tr["multi_face_frac"], tr["max_faces"] = 0.6, 2
+    r = analysis.analyze(tr, env.copy(), talk.copy(), FPS)
+    assert any("Several people" in n for n in r["notes"])
+    assert r["stats"]["max_faces"] == 2

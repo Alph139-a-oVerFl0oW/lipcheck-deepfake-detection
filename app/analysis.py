@@ -245,6 +245,11 @@ def analyze(track, env, speech, fps):
     if has_audio and not sync_ok:
         notes.append("Too little clear speech was detected while the face was visible, so the lip-sync "
                      "checks were skipped and the score rests on visual signals only.")
+    multi = float(track.get("multi_face_frac", 0.0))
+    if multi >= 0.1:
+        notes.append(f"Several people were visible in {multi * 100:.0f}% of the frames. LipCheck followed the "
+                     "person whose mouth moved the most at each moment (most likely the speaker); "
+                     "check the key-moment pictures to confirm it picked the right person.")
     if face_cov < 0.3:
         notes.append(f"A face was found in only {face_cov * 100:.0f}% of frames; results are less reliable.")
     if duration < 8:
@@ -261,5 +266,6 @@ def analyze(track, env, speech, fps):
         "segments": segments,
         "notes": notes,
         "stats": {"duration": round(duration, 2), "face_coverage": round(face_cov, 3),
+                  "max_faces": int(track.get("max_faces", 1)), "multi_face_frac": round(multi, 3),
                   "speech_fraction": round(speech_frac, 3), "global_lag_ms": int(global_lag * 1000 / fps)},
     }
