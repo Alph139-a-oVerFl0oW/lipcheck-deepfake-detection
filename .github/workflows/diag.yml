@@ -1,0 +1,19 @@
+name: diag-fb-links
+on:
+  push:
+    branches: [diag-fb-links]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "yt-dlp[default]"
+      - name: Redirect chains
+        run: python diag_fb.py
+      - name: yt-dlp on each form of the link
+        run: |
+          for u in "https://fb.watch/LmspQbXxBC/" "https://fb.watch/LlEyjf4xe_/" "https://www.facebook.com/mjfmunshiganj/videos/1037603269280743/" "https://www.facebook.com/watch/?v=1037603269280743" "https://www.facebook.com/reel/1037603269280743"; do
+            echo "=== $u"; yt-dlp --no-warnings -s --print "%(id)s | %(title).60s | %(duration)s" "$u" 2>&1 | tail -2
+          done
