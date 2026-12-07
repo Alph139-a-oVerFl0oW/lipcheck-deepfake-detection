@@ -10,10 +10,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q "yt-dlp[default]"
-      - name: Redirect chains
-        run: python diag_fb.py
       - name: yt-dlp on each form of the link
         run: |
-          for u in "https://fb.watch/LmspQbXxBC/" "https://fb.watch/LlEyjf4xe_/" "https://www.facebook.com/mjfmunshiganj/videos/1037603269280743/" "https://www.facebook.com/watch/?v=1037603269280743" "https://www.facebook.com/reel/1037603269280743"; do
+          for u in "https://www.facebook.com/share/v/191ubuJuFQ/" "https://m.facebook.com/share/v/191ubuJuFQ/" "https://www.facebook.com/share/r/191ubuJuFQ/"; do
             echo "=== $u"; yt-dlp --no-warnings -s --print "%(id)s | %(title).60s | %(duration)s" "$u" 2>&1 | tail -2
+          done
+      - name: share link redirect chain
+        run: |
+          for u in "https://www.facebook.com/share/v/191ubuJuFQ/"; do
+            curl -s -o /dev/null -D - -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" "$u" | grep -iE "^(HTTP|location)"
           done
