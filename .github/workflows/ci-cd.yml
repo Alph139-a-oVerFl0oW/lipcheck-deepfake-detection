@@ -65,7 +65,7 @@ jobs:
     needs: [test, docker]
     # Runs on main once the Vercel secrets are set (Settings → Secrets and variables → Actions):
     #   secrets VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   and   variable BACKEND_URL
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -102,7 +102,7 @@ jobs:
   backend-check:
     name: Check deployed backend is up
     needs: [docker]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BACKEND_URL != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.BACKEND_URL != ''
     runs-on: ubuntu-latest
     steps:
       - name: Wait for Render to deploy and answer
