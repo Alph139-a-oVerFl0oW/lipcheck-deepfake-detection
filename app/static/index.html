@@ -88,6 +88,16 @@
   .gtable .good{color:var(--ok)} .gtable .bad{color:var(--bad)}
   @media(max-width:700px){.gtable thead{display:none}.gtable td{display:block;width:auto!important;border:0;padding:4px 0}.gtable tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}}
 
+  /* ---- chart explanation ---- */
+  .hoverline{margin-top:10px;font-size:13px;color:var(--muted);min-height:20px;padding:6px 10px;background:var(--panel2);border-radius:8px}
+  .hoverline b{color:var(--text)}
+  .explain{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+  .explain h4{margin:0 0 6px;font-size:14px}
+  .explain p,.explain li{font-size:13.5px;color:#c4cbd4;margin:0 0 6px;line-height:1.55}
+  .explain ul{margin:0;padding-left:18px}
+  .explain .small{color:var(--muted);font-size:12.5px;margin-top:8px}
+  #chartSummary b{color:var(--text)}
+
   /* ---- edited places list ---- */
   .ranges{list-style:none;margin:0;padding:0}
   .ranges li{display:flex;gap:12px;align-items:center;padding:9px 12px;background:var(--panel2);border-radius:9px;margin-bottom:8px;cursor:pointer;border-left:4px solid var(--bad)}
@@ -235,6 +245,20 @@
           <span><i style="background:rgba(239,91,91,.35);height:10px"></i>Out-of-sync window</span>
           <span><i style="background:rgba(255,255,255,.06);height:10px"></i>Speech</span>
         </div>
+        <div class="hoverline" id="hoverline">Point at the chart to see what happens at each moment. Click to jump there in the video.</div>
+        <div class="explain">
+          <h4>What this chart says about this video</h4>
+          <p id="chartSummary"></p>
+          <h4 style="margin-top:14px">How to read it</h4>
+          <ul>
+            <li><b>Both lines go up and down together</b> → the mouth opens when the voice gets louder. That is what a <span style="color:var(--ok)">real</span> person talking looks like.</li>
+            <li><b>The lines move differently</b> (the voice is loud but the mouth stays still, or the other way round) → the mouth may not belong to this voice.</li>
+            <li><span style="color:var(--bad)"><b>Red bands</b></span> mark the moments where this happens clearly. These are the places to watch closely.</li>
+            <li><b>Grey background</b> = someone is speaking. Dark gaps = silence or music.</li>
+            <li><b>Where the blue line is missing</b>, no face was visible (turned away, covered, or a cut to something else). Those moments are not judged.</li>
+          </ul>
+          <p class="small">Small bumps and short spikes are normal; what matters is whether the two lines follow each other over several seconds.</p>
+        </div>
       </div>
       <div class="card">
         <h3>Signals</h3>
@@ -351,6 +375,7 @@ function render(r){
   document.querySelectorAll('.frames figure').forEach(el => el.onclick = () => seek(+el.dataset.t));
 
   renderRanges(r);
+  $('chartSummary').innerHTML = chartSummary(r);
   $('pdfBtn').style.display = '';
   const when = new Date().toLocaleString();
   $('reportInfo').textContent = [m.title ? 'Video: ' + m.title + (m.uploader ? ' — ' + m.uploader : '') : null,
@@ -363,12 +388,51 @@ function render(r){
 }
 
 /* Merge overlapping out-of-sync windows into readable time ranges. */
-function renderRanges(r){
+function mergeRanges(r){
   const segs = (r.segments||[]).filter(g => g.suspicion > .6).sort((a,b) => a.start - b.start);
   const out = [];
   segs.forEach(g => { const last = out[out.length-1];
     if(last && g.start <= last.end + 0.25){ last.end = Math.max(last.end, g.end); last.r = Math.min(last.r, g.r); }
     else out.push({start:g.start, end:g.end, r:g.r}); });
+  return out;
+}
+
+/* One or two plain sentences describing what the chart shows for this video. */
+function chartSummary(r){
+  const tl = r.timeline, n = tl.mouth.length, fps = tl.fps;
+  const sync = r.signals.find(s => s.key === 'sync');
+  const parts = [];
+  if(!r.has_audio) return 'This video has no sound, so the mouth cannot be compared with a voice. Only the visual checks were used.';
+  if(!sync || !sync.available)
+    return 'There was too little clear speech while the face was visible to compare the mouth with the voice. The score relies on the visual checks only.';
+
+  const c = sync.value;
+  const how = c >= 0.35 ? '<b style="color:var(--ok)">follows the voice closely</b>'
+            : c >= 0.15 ? '<b style="color:var(--warn)">follows the voice only loosely</b>'
+            : '<b style="color:var(--bad)">barely follows the voice</b>';
+  parts.push(`Overall, the mouth ${how}.`);
+
+  const segs = r.segments || [];
+  if(segs.length){
+    const bad = segs.filter(g => g.suspicion > .6).length;
+    const pct = Math.round(100 * (1 - bad / segs.length));
+    const ranges = mergeRanges(r);
+    if(!ranges.length) parts.push(`It stays in step during <b>all</b> of the speaking parts that were checked.`);
+    else {
+      const list = ranges.slice(0, 4).map(g => `<b>${fmt(g.start)}–${fmt(g.end)}</b>`).join(', ') + (ranges.length > 4 ? ' and more' : '');
+      parts.push(`It is in step during about <b>${pct}%</b> of the speaking time. It does <b>not</b> match the voice at ${list} (the red bands).`);
+    }
+  }
+  const lag = r.stats.global_lag_ms;
+  if(lag < -80 || lag > 240) parts.push(`The mouth is about <b>${Math.abs(lag)} ms ${lag < 0 ? 'behind' : 'ahead of'}</b> the sound, which is more than usual for real speech.`);
+
+  const noFace = tl.face ? tl.face.filter(v => !v).length / n : 0;
+  if(noFace > 0.1) parts.push(`No face was visible for about <b>${Math.round(noFace*100)}%</b> of the clip (gaps in the blue line); those parts were not judged.`);
+  return parts.join(' ');
+}
+
+function renderRanges(r){
+  const out = mergeRanges(r);
   const sync = r.signals.find(s => s.key === 'sync');
   let html;
   if(out.length){
@@ -481,6 +545,23 @@ function drawChart(){
 }
 $('chart').addEventListener('click', e => { if(!data) return; const r = e.target.getBoundingClientRect();
   const dur = data.timeline.mouth.length / data.timeline.fps; seek(Math.max(0, (e.clientX - r.left - 6) / (r.width - 12) * dur)); });
+$('chart').addEventListener('mousemove', e => {
+  if(!data) return;
+  const tl = data.timeline, n = tl.mouth.length, fps = tl.fps, rect = e.target.getBoundingClientRect();
+  const i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - rect.left - 6) / (rect.width - 12) * (n - 1))));
+  const t = i / fps;
+  const seg = (data.segments||[]).find(g => t >= g.start && t <= g.end && g.suspicion > .6);
+  const speaking = tl.speech ? tl.speech[i] : 0, face = tl.face ? tl.face[i] : 1;
+  let what;
+  if(!face) what = 'no face visible here, so this moment is not judged';
+  else if(seg) what = '<span style="color:var(--bad)">mouth does <b>not</b> match the voice here</span>';
+  else if(speaking) what = '<span style="color:var(--ok)">someone is speaking and the mouth follows the voice</span>';
+  else what = 'silence or background sound';
+  $('hoverline').innerHTML = `<b>${fmt(t)}</b> · ${what} · click to watch`;
+});
+$('chart').addEventListener('mouseleave', () => {
+  $('hoverline').textContent = 'Point at the chart to see what happens at each moment. Click to jump there in the video.';
+});
 $('player').addEventListener('timeupdate', drawChart);
 window.addEventListener('resize', drawChart);
 </script>
