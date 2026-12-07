@@ -12,7 +12,7 @@ services:
     envVars:
       # The free plan has 0.1 CPU and 512 MB RAM, so keep jobs small
       - key: MAX_SECONDS_LIMIT
-        value: "60"
+        value: "240"
       - key: MAX_HEIGHT
         value: "480"
       - key: MAX_UPLOAD_MB

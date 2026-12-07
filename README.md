@@ -160,8 +160,8 @@ Pull requests only run steps 1–2. A failing test blocks both deploys.
 * **YouTube often blocks cloud servers** ("Sign in to confirm you're not a bot"). Facebook links and
   uploads usually work. Workarounds: upload the file, run locally, add a `cookies.txt` as a Render
   *Secret File* and set `COOKIES_FILE=/etc/secrets/cookies.txt`, or set `PROXY_URL`.
-* The free server is slow (0.1 CPU): a 60 s clip can take several minutes. Cloud limits are set in
-  `render.yaml` (`MAX_SECONDS_LIMIT=60`, `MAX_HEIGHT=480`, `MAX_UPLOAD_MB=100`).
+* The free server is slow (0.1 CPU): a 4-minute clip can take a long time. Cloud limits are set in
+  `render.yaml` (`MAX_SECONDS_LIMIT=240`, `MAX_HEIGHT=480`, `MAX_UPLOAD_MB=100`).
 * Reports are kept for 1 hour, and are lost when the free server restarts. Download the PDF.
 * Storage: each analysis gets a folder `jobs/<id>/` on the server. The downloaded or uploaded
   original and the temporary audio are deleted as soon as they have been converted/analysed; only the

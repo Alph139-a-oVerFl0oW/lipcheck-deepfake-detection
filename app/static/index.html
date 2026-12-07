@@ -205,10 +205,13 @@
         <option value="30">First 30 s</option>
         <option value="60" selected>First 60 s</option>
         <option value="120">First 2 min</option>
+        <option value="180">First 3 min</option>
+        <option value="240">First 4 min</option>
         <option value="300">First 5 min</option>
       </select>
       <button id="go" type="submit">Analyze</button>
     </form>
+    <div class="hint" id="lenHint" style="display:none;color:var(--warn)"></div>
     <div class="hint">Works best with one person talking to the camera. No link? <a id="pick">Upload a video file</a>.
       <input id="file" type="file" accept="video/*" hidden></div>
     <div id="progress"><div class="bar"><div id="barfill"></div></div><div class="stage" id="stage">Starting…</div></div>
@@ -512,7 +515,19 @@ $('pdfBtn').onclick = downloadPdf;
 fetch(API + '/api/config').then(r => r.json()).then(c => {
   [...$('secs').options].forEach(o => { if(+o.value > c.max_seconds) o.remove(); });
   if(![...$('secs').options].some(o => o.selected) && $('secs').options.length) $('secs').options[0].selected = true;
+  lengthHint();
 }).catch(() => {});
+
+// Longer clips take noticeably longer, so say so when one is picked.
+function lengthHint(){
+  const v = +$('secs').value, el = $('lenHint');
+  if(v > 60){
+    el.textContent = `⏱ Analyzing ${v/60} minutes takes a while, often several minutes on the free online server. `
+      + 'Keep this page open; the bar shows the progress.';
+    el.style.display = 'block';
+  } else el.style.display = 'none';
+}
+$('secs').addEventListener('change', lengthHint);
 
 function fmt(t){ const m = Math.floor(t/60), s = Math.floor(t%60); return `${m}:${String(s).padStart(2,'0')}`; }
 function seek(t){ const p = $('player'); p.currentTime = t; p.play().catch(()=>{}); }
