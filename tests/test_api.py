@@ -38,7 +38,8 @@ def _wait(c, job_id):
 
 def test_health_and_pages(client):
     c, _ = client
-    assert c.get("/healthz").json() == {"ok": True}
+    h = c.get("/healthz").json()
+    assert h["ok"] is True and "free_disk_mb" in h and "active_jobs" in h
     r = c.get("/")
     assert r.status_code == 200 and "LipCheck" in r.text
     assert "LIPCHECK_API" in c.get("/config.js").text
@@ -86,3 +87,59 @@ def test_cors_header(client):
     c, _ = client
     r = c.get("/healthz", headers={"Origin": "https://someone.github.io"})
     assert r.headers.get("access-control-allow-origin") in ("*", "https://someone.github.io")
+
+
+def _old_dir(root, name, age_s):
+    import os
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "video.mp4").write_bytes(b"x" * 10)
+    t = time.time() - age_s
+    os.utime(d, (t, t))
+    return d
+
+
+def test_cleanup_removes_only_expired_finished_jobs(client, tmp_path):
+    c, main = client
+    jobs_root = tmp_path / "jobs"
+    old = _old_dir(jobs_root, "oldjob", main.JOB_TTL + 60)
+    recent = _old_dir(jobs_root, "newjob", 10)
+    busy = _old_dir(jobs_root, "busyjob", main.JOB_TTL + 60)
+    main.jobs["busyjob"] = {"status": "running", "created": time.time() - main.JOB_TTL - 60}
+    main.jobs["oldjob"] = {"status": "done", "created": time.time() - main.JOB_TTL - 60}
+
+    assert main.cleanup_once() == 1
+    assert not old.exists() and recent.exists() and busy.exists()
+    assert "oldjob" not in main.jobs and "busyjob" in main.jobs
+
+
+def test_background_cleanup_runs_on_its_own(client, tmp_path, monkeypatch):
+    _, main = client
+    monkeypatch.setattr(main, "CLEANUP_INTERVAL", 0.05)
+    old = _old_dir(tmp_path / "jobs", "stale", main.JOB_TTL + 60)
+    with TestClient(main.app):          # starts the app's lifespan (and the cleaner thread)
+        assert not old.exists()         # removed by the startup cleanup
+        stale2 = _old_dir(tmp_path / "jobs", "stale2", main.JOB_TTL + 60)
+        for _ in range(40):
+            if not stale2.exists():
+                break
+            time.sleep(0.05)
+        assert not stale2.exists()
+
+
+def test_busy_message_when_disk_is_low(client, monkeypatch):
+    c, main = client
+    monkeypatch.setattr(main, "free_disk_mb", lambda: 10.0)
+    r = c.post("/api/analyze", json={"url": "https://youtu.be/abc"})
+    assert r.status_code == 503 and "busy" in r.json()["detail"]
+    r = c.post("/api/analyze-file", files={"file": ("a.mp4", b"0" * 10, "video/mp4")})
+    assert r.status_code == 503
+
+
+def test_oversized_upload_leaves_nothing_behind(client, monkeypatch, tmp_path):
+    c, main = client
+    monkeypatch.setattr(main, "MAX_UPLOAD_MB", 0)
+    before = set((tmp_path / "jobs").iterdir())
+    r = c.post("/api/analyze-file", files={"file": ("big.mp4", b"0" * 5000, "video/mp4")})
+    assert r.status_code == 413
+    assert set((tmp_path / "jobs").iterdir()) == before

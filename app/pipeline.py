@@ -88,7 +88,8 @@ def run_job(job_dir, source, max_seconds, update, is_file=False):
 
     update("Converting video", 0.24)
     norm = downloader.normalize(src, job_dir, max_seconds)
-    if not is_file and os.path.abspath(src) != os.path.abspath(norm["video"]):
+    # The converted copy is all we need from here on: drop the original (download or upload)
+    if os.path.abspath(src) != os.path.abspath(norm["video"]):
         try:
             os.remove(src)
         except OSError:
@@ -142,14 +143,24 @@ def run_job(job_dir, source, max_seconds, update, is_file=False):
     return result
 
 
-def cleanup_old(jobs_root, max_age_s=24 * 3600):
-    """Delete job folders (videos, frames) older than max_age_s."""
+def cleanup_old(jobs_root, max_age_s=24 * 3600, keep=()):
+    """Delete job folders (videos, frames) older than max_age_s, except those in `keep`.
+
+    Returns the number of folders removed.
+    """
     import time
 
     if not os.path.isdir(jobs_root):
-        return
-    now = time.time()
+        return 0
+    now, removed = time.time(), 0
     for d in os.listdir(jobs_root):
         p = os.path.join(jobs_root, d)
-        if os.path.isdir(p) and now - os.path.getmtime(p) > max_age_s:
-            shutil.rmtree(p, ignore_errors=True)
+        if d in keep or not os.path.isdir(p):
+            continue
+        try:
+            if now - os.path.getmtime(p) > max_age_s:
+                shutil.rmtree(p, ignore_errors=True)
+                removed += 1
+        except OSError:
+            pass
+    return removed

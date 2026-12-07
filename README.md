@@ -163,6 +163,11 @@ Pull requests only run steps 1–2. A failing test blocks both deploys.
 * The free server is slow (0.1 CPU): a 60 s clip can take several minutes. Cloud limits are set in
   `render.yaml` (`MAX_SECONDS_LIMIT=60`, `MAX_HEIGHT=480`, `MAX_UPLOAD_MB=100`).
 * Reports are kept for 1 hour, and are lost when the free server restarts. Download the PDF.
+* Storage: each analysis gets a folder `jobs/<id>/` on the server. The downloaded or uploaded
+  original and the temporary audio are deleted as soon as they have been converted/analysed; only the
+  small 480p playback copy, 3 key-frame pictures and the report data stay, for 1 hour. A background
+  cleaner removes expired folders every 10 minutes, and new jobs are refused politely if disk space
+  runs low. `/healthz` shows the free disk space and the number of running jobs.
 
 ### Settings (environment variables)
 | Variable | Default | Meaning |
@@ -171,6 +176,8 @@ Pull requests only run steps 1–2. A failing test blocks both deploys.
 | `MAX_HEIGHT` | 720 | video resolution used for analysis |
 | `MAX_UPLOAD_MB` | 500 | largest file upload |
 | `JOB_TTL_SECONDS` | 86400 | how long reports are kept |
+| `CLEANUP_INTERVAL_SECONDS` | 600 | how often expired reports are deleted in the background |
+| `MIN_FREE_DISK_MB` | 500 | below this free disk space, new videos get a friendly "server busy" message |
 | `ALLOWED_ORIGINS` | `*` | sites allowed to call the API |
 | `COOKIES_FILE` / `COOKIES_FROM_BROWSER` | – | signed-in downloads |
 | `PROXY_URL` | – | proxy for downloads |
