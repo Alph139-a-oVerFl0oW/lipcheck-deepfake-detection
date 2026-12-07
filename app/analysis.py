@@ -9,10 +9,6 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 
-def _mmss(t):
-    return f"{int(t // 60)}:{int(t % 60):02d}"
-
-
 def _ramp(x, good, bad):
     """0 at `good`, 1 at `bad`, linear in between (works for either direction)."""
     if x is None or not np.isfinite(x):
@@ -60,65 +56,11 @@ def lagged_corr(v, a, mask, lags):
     return np.array(out)
 
 
-def find_listeners(track, speech, fps):
-    """Frames where the only face we could track is clearly *listening*, not talking.
-
-    A person counts as a listener when, during speech, their mouth barely moves (under a quarter
-    of the movement of the person seen talking most in this video). That only happens when someone
-    else is the speaker but is turned away or off-screen, so these frames say nothing about whether
-    the speaker's mouth matches the voice. Needs at least two people in the video, so a single
-    speaker with a frozen or dubbed mouth is never excused.
-    """
-    n = track["n"]
-    ids = track.get("speaker")
-    out = np.zeros(n, dtype=bool)
-    if ids is None or speech is None or n < 2:
-        return out
-    ids = np.asarray(ids)[:n]
-    op = np.asarray(track["open"], dtype=float)[:n]
-    d = np.abs(np.diff(op, prepend=np.nan))
-    same = np.r_[False, ids[1:] == ids[:-1]] & (ids >= 0)
-    ok = same & np.isfinite(d) & speech[:n] & track["valid"][:n]
-    moves = {}
-    for i in np.unique(ids[ids >= 0]):
-        m = ok & (ids == i)
-        if m.sum() >= fps:  # at least ~1 s of speech while this person is in view
-            moves[int(i)] = float(np.mean(d[m]))
-    if len(moves) < 2:
-        return out
-    ref_id = max(moves, key=moves.get)
-    ref = moves[ref_id]
-    if ref < 0.008:  # nobody is clearly seen talking: can't tell speaker from listener
-        return out
-    listeners = [i for i, v in moves.items() if i != ref_id and v < 0.25 * ref]
-    if listeners:
-        out = np.isin(ids, listeners) & track["valid"][:n]
-    return out
-
-
-def _runs(mask, fps, min_len_s=1.0, gap_s=0.5):
-    """Merge True-runs of a mask into [start, end] second ranges."""
-    out, start, last = [], None, None
-    for i, v in enumerate(mask):
-        if v:
-            if start is None or (i - last) > gap_s * fps:
-                if start is not None and (last - start + 1) >= min_len_s * fps:
-                    out.append({"start": round(start / fps, 2), "end": round((last + 1) / fps, 2)})
-                start = i
-            last = i
-    if start is not None and (last - start + 1) >= min_len_s * fps:
-        out.append({"start": round(start / fps, 2), "end": round((last + 1) / fps, 2)})
-    return out
-
-
 def analyze(track, env, speech, fps):
     n = track["n"]
+    valid = track["valid"]
     has_audio = env is not None
-    face_cov = float(track["valid"].mean()) if n else 0.0
-    listener = find_listeners(track, None if speech is None else speech[:n], fps) if has_audio \
-        else np.zeros(n, dtype=bool)
-    # frames that show the actual speaker; a listener's mouth is no evidence either way
-    valid = track["valid"] & ~listener
+    face_cov = float(valid.mean()) if n else 0.0
     duration = n / fps
     signals, notes = [], []
 
@@ -316,14 +258,7 @@ def analyze(track, env, speech, fps):
         notes.append("Very low lip-sync can also mean the voice belongs to someone off-screen "
                      "(narrator, interviewer) rather than the visible face.")
 
-    hidden = _runs(listener & speech[:n], fps) if has_audio else []
-    if hidden:
-        when = ", ".join(f"{_mmss(h['start'])}–{_mmss(h['end'])}" for h in hidden[:4])
-        notes.append(f"At {when} the person talking could not be seen (probably turned away or off-screen); "
-                     "the only face in view was listening. Those moments were not judged; watch them yourself.")
     return {
-        "_listener": listener,
-        "speaker_hidden": hidden,
         "score": None if score is None else round(float(score) * 100, 1),
         "verdict": verdict,
         "confidence": round(float(conf), 2),

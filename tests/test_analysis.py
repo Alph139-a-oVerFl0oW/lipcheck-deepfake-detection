@@ -107,39 +107,3 @@ def test_note_when_several_people_are_visible(speech):
     r = analysis.analyze(tr, env.copy(), talk.copy(), FPS)
     assert any("Several people" in n for n in r["notes"])
     assert r["stats"]["max_faces"] == 2
-
-
-def _two_people(listener_open, speaker_open, listener_frames):
-    """Person 0 talks; in `listener_frames` only person 1 is in view."""
-    tr = _track(speaker_open)
-    tr["speaker"] = np.zeros(N, dtype=int)
-    tr["speaker"][listener_frames] = 1
-    tr["open"] = speaker_open.copy()
-    tr["open"][listener_frames] = listener_open[listener_frames]
-    return tr
-
-
-def test_listener_is_not_judged_and_is_reported(speech):
-    t, loud, env, talk = speech
-    rng = np.random.default_rng(9)
-    still = 0.02 + rng.normal(0, 0.0005, N)          # a listener's mouth barely moves
-    sl = slice(5 * FPS, 10 * FPS)
-    tr = _two_people(still, _real_open(loud), sl)
-    r = analysis.analyze(tr, env.copy(), talk.copy(), FPS)
-    hid = r["speaker_hidden"]
-    assert hid and hid[0]["start"] < 7 and hid[0]["end"] > 8
-    assert r["_listener"][sl].mean() > 0.5
-    assert not any(g["start"] >= 5 and g["end"] <= 10 and g["suspicion"] > 0.6 for g in r["segments"])
-    assert any("could not be seen" in n for n in r["notes"])
-
-
-def test_single_person_with_still_mouth_is_not_excused(speech):
-    # a dub where the only person never moves their mouth must still be judged (and flagged)
-    t, loud, env, talk = speech
-    rng = np.random.default_rng(10)
-    still = 0.02 + rng.normal(0, 0.0005, N)
-    tr = _track(still)
-    tr["speaker"] = np.zeros(N, dtype=int)
-    r = analysis.analyze(tr, env.copy(), talk.copy(), FPS)
-    assert r["speaker_hidden"] == [] and not r["_listener"].any()
-    assert r["verdict"] == "Likely manipulated"
