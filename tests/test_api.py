@@ -143,14 +143,3 @@ def test_oversized_upload_leaves_nothing_behind(client, monkeypatch, tmp_path):
     r = c.post("/api/analyze-file", files={"file": ("big.mp4", b"0" * 5000, "video/mp4")})
     assert r.status_code == 413
     assert set((tmp_path / "jobs").iterdir()) == before
-
-
-def test_fb_watch_short_links_get_clear_advice(client):
-    c, _ = client
-    r = c.post("/api/analyze", json={"url": "https://fb.watch/LmspQbXxBC/"})
-    assert r.status_code == 400
-    assert "share" in r.json()["detail"].lower() and "fb.watch" in r.json()["detail"]
-    # full links and share links are accepted
-    for ok in ("https://www.facebook.com/share/v/191ubuJuFQ/",
-               "https://www.facebook.com/mjfmunshiganj/videos/1037603269280743/"):
-        assert c.post("/api/analyze", json={"url": ok}).status_code == 200

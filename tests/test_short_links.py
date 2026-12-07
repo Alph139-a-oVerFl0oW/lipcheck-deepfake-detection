@@ -65,3 +65,23 @@ def test_friendly_errors(raw, expected):
     msg = downloader.friendly_error(raw)
     assert expected in msg
     assert "ERROR:" not in msg
+
+
+def test_blocked_fb_watch_link_explains_what_to_do(monkeypatch):
+    # Facebook loops to its login page and never reveals the video
+    monkeypatch.setattr(downloader, "expand_short_url", lambda u: u)
+    with pytest.raises(downloader.DownloadError) as e:
+        downloader.resolve_link("https://fb.watch/LmspQbXxBC/")
+    assert "Copy link" in str(e.value) and "fb.watch" in str(e.value)
+
+
+def test_fb_watch_link_is_used_when_it_can_be_expanded(monkeypatch):
+    full = "https://www.facebook.com/mjfmunshiganj/videos/1037603269280743/"
+    monkeypatch.setattr(downloader, "expand_short_url", lambda u: full)
+    assert downloader.resolve_link("https://fb.watch/LmspQbXxBC/") == full
+
+
+def test_full_and_share_links_pass_through():
+    for u in ("https://www.facebook.com/share/v/191ubuJuFQ/",
+              "https://www.facebook.com/mjfmunshiganj/videos/1037603269280743/"):
+        assert downloader.resolve_link(u) == u

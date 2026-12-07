@@ -141,8 +141,6 @@ def analyze(req: AnalyzeRequest):
         raise HTTPException(400, "Please paste a full link starting with https://")
     if not downloader.is_supported_url(url) and os.environ.get("ALLOW_ANY_SITE") != "1":
         raise HTTPException(400, "Only YouTube and Facebook links are supported.")
-    if downloader.is_fb_short_link(url):
-        raise HTTPException(400, downloader.FB_SHORT_LINK_MSG)
     ensure_disk_space()
     return {"job_id": _start(url, _clamp(req.max_seconds))}
 

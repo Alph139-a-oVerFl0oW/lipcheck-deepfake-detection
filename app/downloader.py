@@ -26,11 +26,11 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 FB_VIDEO = re.compile(r"facebook\.com/(watch|reel|share|[^/?#]+/videos/|video\.php|story\.php)", re.I)
 
 
-# Facebook's fb.watch short links now always send servers to a login page that redirects
-# forever, so the video can't be found from them. Full links and Share -> Copy link
-# (facebook.com/share/v/...) still work.
+# From cloud servers, Facebook now sends fb.watch short links to a login page that redirects
+# forever, so the video can't be found from them (on a home connection they may still work).
+# Full links and Share -> Copy link (facebook.com/share/v/...) work everywhere.
 FB_SHORT_LINK_MSG = (
-    "Facebook short links (fb.watch/...) can't be opened by our server: Facebook sends them to a "
+    "Facebook did not let our server open this short link (fb.watch/...): it sends it to a "
     "login page. Please use the full link instead: on Facebook press Share → Copy link "
     "(it starts with facebook.com/share/...), or open the video and copy the address from the "
     "browser's address bar (e.g. facebook.com/.../videos/... or facebook.com/reel/...)."
@@ -131,8 +131,19 @@ def is_supported_url(url: str) -> bool:
     return bool(SUPPORTED_HOSTS.match(url.strip()))
 
 
+def resolve_link(url: str) -> str:
+    """Expand short links. For fb.watch links that Facebook won't reveal, explain what to do."""
+    if is_fb_short_link(url):
+        full = expand_short_url(url)
+        if is_fb_short_link(full) or not FB_VIDEO.search(full):
+            raise DownloadError(FB_SHORT_LINK_MSG)
+        return full
+    return expand_short_url(url)
+
+
 def download(url: str, out_dir: str, max_seconds: int = 60, progress=None) -> dict:
     """Download the first `max_seconds` of the video. Returns metadata + file path."""
+    url = resolve_link(url)
     import yt_dlp
 
     def hook(d):
@@ -164,7 +175,6 @@ def download(url: str, out_dir: str, max_seconds: int = 60, progress=None) -> di
     if os.environ.get("COOKIES_FROM_BROWSER"):
         opts["cookiesfrombrowser"] = (os.environ["COOKIES_FROM_BROWSER"],)
 
-    url = expand_short_url(url)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)

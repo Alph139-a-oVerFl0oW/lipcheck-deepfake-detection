@@ -95,6 +95,9 @@
   .gtable .good{color:var(--ok)} .gtable .bad{color:var(--bad)}
   @media(max-width:700px){.gtable thead{display:none}.gtable td{display:block;width:auto!important;border:0;padding:4px 0}.gtable tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}}
 
+  .fbhint{margin-top:10px;font-size:13px;line-height:1.5;color:#e9d3a6;background:#2a2213;border:1px solid #5a4620;border-radius:10px;padding:10px 12px}
+  .fbhint a{color:var(--accent)}
+
   /* ---- chart explanation ---- */
   .hoverline{margin-top:10px;font-size:13px;color:var(--muted);min-height:20px;padding:6px 10px;background:var(--panel2);border-radius:8px}
   .hoverline b{color:var(--text)}
@@ -266,6 +269,11 @@
       </select>
       <button id="go" type="submit">Analyze</button>
     </form>
+    <div class="fbhint" id="fbHint" style="display:none">
+      <b>This is a Facebook short link (fb.watch).</b> Facebook often blocks these for our server.
+      If analyzing fails: <a id="fbOpen" href="#" target="_blank" rel="noopener">open the link ↗</a>,
+      copy the address from your browser's address bar (or use <b>Share → Copy link</b> on Facebook) and paste it here instead.
+    </div>
     <div class="hint" id="lenHint" style="display:none;color:var(--warn)"></div>
     <div class="hint">Works best with one person talking to the camera. No link? <a id="pick">Upload a video file</a>.
       <input id="file" type="file" accept="video/*" hidden></div>
@@ -565,6 +573,15 @@ async function downloadPdf(){
   }
 }
 $('pdfBtn').onclick = downloadPdf;
+
+// Facebook short links: offer a one-click way to get the full link
+function fbHint(){
+  const v = $('url').value.trim(), short = /^https?:\/\/(www\.|m\.)?fb\.watch\//i.test(v);
+  $('fbHint').style.display = short ? 'block' : 'none';
+  if(short) $('fbOpen').href = v;
+}
+$('url').addEventListener('input', fbHint);
+$('url').addEventListener('change', fbHint);
 
 // Phones: a shorter example in the link box (the long one gets cut off)
 if(window.matchMedia('(max-width: 600px)').matches) $('url').placeholder = 'Paste a YouTube or Facebook link';
