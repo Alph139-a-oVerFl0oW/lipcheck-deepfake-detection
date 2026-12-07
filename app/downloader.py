@@ -1,10 +1,14 @@
 """Download a video from YouTube / Facebook (or any yt-dlp supported site) and
 normalize it to a fixed frame rate so audio and video can be compared frame by frame."""
 
+import http.cookiejar
 import os
 import re
 import shutil
 import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
 
 FPS = 25
 AUDIO_SR = 16000
@@ -16,8 +20,79 @@ SUPPORTED_HOSTS = re.compile(
 )
 
 
+BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+
+FB_VIDEO = re.compile(r"facebook\.com/(watch|reel|share|[^/?#]+/videos/|video\.php|story\.php)", re.I)
+
+
 class DownloadError(RuntimeError):
     pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def expand_short_url(url: str, max_hops: int = 10, timeout: float = 15.0) -> str:
+    """Follow redirects of short links (fb.watch/...) one hop at a time, keeping cookies.
+
+    Facebook's short links bounce through pages that set cookies; without them the
+    redirects loop forever. Stops at the first real Facebook video address, or at the
+    `next=` target of a login page. Returns the original URL if nothing better is found.
+    """
+    if not re.match(r"^https?://(www\.)?(fb\.watch|fb\.com)/", url, re.I):
+        return url
+    return _follow_redirects(url, max_hops, timeout)
+
+
+def _follow_redirects(url: str, max_hops: int = 10, timeout: float = 15.0) -> str:
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+    cur, seen = url, set()
+    for _ in range(max_hops):
+        if cur in seen:
+            break
+        seen.add(cur)
+        req = urllib.request.Request(cur, headers={"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"})
+        try:
+            with opener.open(req, timeout=timeout):
+                return cur  # page loaded without a redirect
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
+            if not loc:
+                break
+            nxt = urllib.parse.urljoin(cur, loc)
+            parsed = urllib.parse.urlparse(nxt)
+            if "login" in parsed.path:  # login wall: the real address is in ?next=
+                target = urllib.parse.parse_qs(parsed.query).get("next", [None])[0]
+                return target or url
+            if FB_VIDEO.search(nxt):
+                return nxt
+            cur = nxt
+        except (urllib.error.URLError, OSError):
+            break
+    return cur if cur != url and FB_VIDEO.search(cur) else url
+
+
+def friendly_error(msg: str) -> str:
+    """Turn yt-dlp's technical errors into something a non-technical user can act on."""
+    m = msg.lower()
+    tail = " You can also download the video yourself and use 'Upload a video file'."
+    if "sign in to confirm" in m or "not a bot" in m:
+        return ("YouTube blocked the download from our server (it often does this to cloud servers)." + tail)
+    if "redirect loop" in m or "login" in m or "log in" in m or "cookies" in m:
+        return ("Facebook did not let our server open this video. It may be private, only for friends, "
+                "or Facebook may require signing in." + tail)
+    if "private" in m:
+        return "This video is private, so it can't be analyzed." + tail
+    if "unsupported url" in m or "no video formats" in m or "unable to extract" in m:
+        return ("No video was found at this link. Make sure it points to one video "
+                "(not a profile, page or playlist)." + tail)
+    if "unavailable" in m or "removed" in m or "404" in m:
+        return "This video is unavailable (removed, region-locked or the link is wrong)." + tail
+    return "Could not download the video: " + msg.replace("ERROR: ", "", 1)
 
 
 def ffmpeg_exe() -> str:
@@ -57,6 +132,7 @@ def download(url: str, out_dir: str, max_seconds: int = 60, progress=None) -> di
         "quiet": True,
         "no_warnings": True,
         "progress_hooks": [hook],
+        "http_headers": {"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"},
         "ffmpeg_location": ffmpeg_exe(),
         "download_ranges": yt_dlp.utils.download_range_func(None, [(0, max_seconds + 2)]),
     }
@@ -71,16 +147,13 @@ def download(url: str, out_dir: str, max_seconds: int = 60, progress=None) -> di
     if os.environ.get("COOKIES_FROM_BROWSER"):
         opts["cookiesfrombrowser"] = (os.environ["COOKIES_FROM_BROWSER"],)
 
+    url = expand_short_url(url)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
     except Exception as exc:
         _remove_cookies(opts)
-        msg = str(exc)
-        if "login" in msg.lower() or "cookies" in msg.lower():
-            msg += (" — this video needs a signed-in account. Set COOKIES_FROM_BROWSER=chrome "
-                    "(or COOKIES_FILE=cookies.txt) before starting the server.")
-        raise DownloadError(msg) from exc
+        raise DownloadError(friendly_error(str(exc))) from exc
 
     _remove_cookies(opts)
     if info and info.get("_type") == "playlist" and info.get("entries"):
