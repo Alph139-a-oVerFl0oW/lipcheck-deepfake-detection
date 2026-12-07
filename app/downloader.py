@@ -26,6 +26,21 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 FB_VIDEO = re.compile(r"facebook\.com/(watch|reel|share|[^/?#]+/videos/|video\.php|story\.php)", re.I)
 
 
+# Facebook's fb.watch short links now always send servers to a login page that redirects
+# forever, so the video can't be found from them. Full links and Share -> Copy link
+# (facebook.com/share/v/...) still work.
+FB_SHORT_LINK_MSG = (
+    "Facebook short links (fb.watch/...) can't be opened by our server: Facebook sends them to a "
+    "login page. Please use the full link instead: on Facebook press Share → Copy link "
+    "(it starts with facebook.com/share/...), or open the video and copy the address from the "
+    "browser's address bar (e.g. facebook.com/.../videos/... or facebook.com/reel/...)."
+)
+
+
+def is_fb_short_link(url: str) -> bool:
+    return bool(re.match(r"^https?://(www\.|m\.)?fb\.watch/", url.strip(), re.I))
+
+
 class DownloadError(RuntimeError):
     pass
 
@@ -82,6 +97,8 @@ def friendly_error(msg: str) -> str:
     tail = " You can also download the video yourself and use 'Upload a video file'."
     if "sign in to confirm" in m or "not a bot" in m:
         return ("YouTube blocked the download from our server (it often does this to cloud servers)." + tail)
+    if "fb.watch" in m:
+        return FB_SHORT_LINK_MSG
     if "redirect loop" in m or "login" in m or "log in" in m or "cookies" in m:
         return ("Facebook did not let our server open this video. It may be private, only for friends, "
                 "or Facebook may require signing in." + tail)
