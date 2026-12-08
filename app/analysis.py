@@ -249,7 +249,7 @@ def analyze(track, env, speech, fps):
     if multi >= 0.1:
         notes.append(f"Several people were visible in {multi * 100:.0f}% of the frames. LipCheck followed the "
                      "person whose mouth moved the most at each moment (most likely the speaker); "
-                     "check the key-moment pictures to confirm it picked the right person.")
+                     "watch the marked times in the video to check.")
     if face_cov < 0.3:
         notes.append(f"A face was found in only {face_cov * 100:.0f}% of frames; results are less reliable.")
     if duration < 8:

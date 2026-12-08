@@ -64,11 +64,6 @@
   .sig .sbar div{height:100%;border-radius:4px}
   .sig p{margin:0;color:var(--muted);font-size:13px}
   .sig.na{opacity:.5}
-  .frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-  .frames figure{margin:0;background:var(--panel2);border-radius:10px;overflow:hidden;cursor:pointer;border:1px solid var(--line)}
-  .frames img{width:100%;display:block}
-  .frames figcaption{padding:7px 10px;font-size:12px;color:var(--muted)}
-  .frames figure.flag{border-color:#6b2a2e}
   .notes{margin:0;padding-left:18px;color:var(--muted);font-size:13px}
   .disclaimer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.6}
 
@@ -147,9 +142,6 @@
     .ranges li{flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px}
     .ranges .tm{min-width:0;font-size:15px}
     .ranges .why{font-size:12.5px}
-    /* key moments: two pictures per row */
-    .frames{grid-template-columns:1fr 1fr;gap:8px}
-    .frames figcaption{font-size:11px;padding:5px 7px}
     h3{font-size:12.5px}
     .sig .top{flex-direction:column;gap:2px}
     .sig .val{white-space:normal}
@@ -158,7 +150,6 @@
     .disclaimer{font-size:11.5px}
   }
   @media (max-width: 360px){
-    .frames{grid-template-columns:1fr}
     .verdict{grid-template-columns:1fr;justify-items:center;text-align:center}
   }
 
@@ -238,8 +229,8 @@
     </div>
 
     <div class="gsec">
-      <h4>5. "Where the video may be edited" and "Key moments"</h4>
-      <p>The list shows the exact times (minutes:seconds) where the mouth and voice don't match. Click a time to watch it. The pictures show those moments with the mouth outlined: <span style="color:var(--bad)">red frame</span> = out of sync, <span style="color:var(--ok)">green frame</span> = normal sample. The small zoomed picture in the corner lets you look closely at the lips and teeth.</p>
+      <h4>5. "Where the video may be edited"</h4>
+      <p>The list shows the exact times (minutes:seconds) where the mouth and voice don't match. Click a time and the video jumps there, so you can watch and listen to that moment yourself.</p>
     </div>
 
     <div class="gsec">
@@ -247,7 +238,7 @@
       <ul>
         <li><b>The voice belongs to someone not on screen</b> (a narrator, interviewer or translator). The lips won't match, but the video isn't fake.</li>
         <li><b>Dubbed films or translated videos</b> are out of sync on purpose.</li>
-        <li><b>Several people in the picture:</b> LipCheck follows the person whose mouth moves most. If the camera shows only a listener while someone off-screen talks, that moment can look out of sync. Check the key-moment pictures to see who was followed.</li>
+        <li><b>Several people in the picture:</b> LipCheck follows the person whose mouth moves most. If the camera shows only a listener while someone off-screen talks, that moment can look out of sync. Watch the marked times in the video to check.</li>
         <li><b>Low-quality or heavily compressed videos</b>, dark lighting, beards, masks, hands in front of the face, or a face turned sideways can make a real video look suspicious.</li>
         <li><b>Very good fakes</b> can still pass. A low score does not guarantee a video is real.</li>
         <li>Background music, several people talking, or a very short clip (under 10 seconds) make the result less reliable.</li>
@@ -335,11 +326,6 @@
     <div class="card" style="margin-top:18px">
       <h3>Where the video may be edited</h3>
       <ul class="ranges" id="ranges"></ul>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3>Key moments</h3>
-      <div class="frames" id="frames"></div>
     </div>
 
     <div class="card" style="margin-top:18px" id="notesCard">
@@ -435,10 +421,6 @@ function render(r){
       <div class="sbar"><div style="width:${pct}%;background:${g.available?hexFor(g.suspicion):'transparent'}"></div></div><p>${g.explain}</p></div>`;
   }).join('');
 
-  $('frames').innerHTML = (r.frames||[]).map(f => `<figure class="${f.flagged?'flag':''}" data-t="${f.t}">
-      <img crossorigin="anonymous" src="${API}/api/jobs/${job}/frames/${f.file}" loading="lazy"><figcaption>${fmt(f.t)} ${f.flagged?'· out of sync':'· sample'}</figcaption></figure>`).join('')
-    || '<p class="hint">No face frames to show.</p>';
-  document.querySelectorAll('.frames figure').forEach(el => el.onclick = () => seek(+el.dataset.t));
 
   renderRanges(r);
   $('chartSummary').innerHTML = chartSummary(r);
@@ -545,7 +527,7 @@ async function downloadPdf(){
     const canvas = await html2canvas(node, {backgroundColor:'#0e1013', scale, useCORS:true});
     // page breaks between cards / guide sections, never through the middle of one
     const top0 = node.getBoundingClientRect().top;
-    const cuts = [...node.querySelectorAll('.card, .gsec, .sig, .disclaimer, .frames figure')]
+    const cuts = [...node.querySelectorAll('.card, .gsec, .sig, .disclaimer')]
       .filter(el => el.offsetParent !== null).map(el => (el.getBoundingClientRect().top - top0) * scale - 8 * scale)
       .filter(y => y > 0).sort((a,b) => a - b);
     const { jsPDF } = window.jspdf, pdf = new jsPDF({unit:'mm', format:'a4', orientation:'portrait'});
